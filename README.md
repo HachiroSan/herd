@@ -10,10 +10,8 @@ Open this checkout in OpenCode on each machine. Paste the PC prompt first. The l
 
 ```text
 Set up this PC as the Herd worker using the PC section of README.md.
-Check prerequisites and guide me through setting OPENCODE_SERVER_PASSWORD
-privately. Never ask me to paste it into chat. Configure start-worker.ps1
-to run at sign-in. Verify the API listens only on 127.0.0.1:4096 and
-rejects unauthenticated requests. Tell me if any manual steps remain.
+Check prerequisites, install the sign-in task with a dedicated empty
+workspace root and run node verify-worker.mjs. Never display credentials.
 ```
 
 **Laptop prompt**
@@ -22,8 +20,8 @@ rejects unauthenticated requests. Tell me if any manual steps remain.
 Install Herd as a local OpenCode MCP server from this checkout. Follow
 the Laptop section of README.md. Reuse my existing SSH alias devon and
 reverse tunnel. Verify ssh -o BatchMode=yes devon whoami. Use devon for
-HERD_HOST and C:\HerdWork for HERD_REMOTE_ROOT. Guide me through setting
-HERD_PASSWORD privately to match the PC password. Never print it.
+HERD_HOST and the PC installation root for HERD_REMOTE_ROOT. Follow the
+SSH credential migration in HANDOFF.md before connecting.
 Run npm ci here, then ask which Git project should use Herd. Register
 Herd in that project using the absolute path to this checkout's index.mjs.
 Verify with opencode mcp list. Ask before uploading any project files.
@@ -35,11 +33,18 @@ Once connected, run the [disconnect check](#disconnect-check) from your chosen p
 
 Use a dedicated, non-admin Windows account with OpenSSH Server, Git, PowerShell 7, OpenCode V2 and your build tools. Configure the worker's model and permissions under that account. Only send trusted projects: a separate directory is not a sandbox, and project configuration and build scripts can run code as the worker.
 
-1. Set the user environment variable `OPENCODE_SERVER_PASSWORD` to a strong unique password. Do not put it in the repo or SSH config.
-2. Copy `start-worker.ps1` to a permanent location. Open `shell:startup` from Win+R and create a shortcut targeting `pwsh.exe -NoProfile -WindowStyle Hidden -File "C:\Herd\start-worker.ps1"`, adjusting the path. Sign out and back in.
-3. Check `Get-NetTCPConnection -LocalPort 4096 -State Listen` shows only `127.0.0.1`. An unauthenticated `curl.exe -i http://127.0.0.1:4096/api/info` must return 401. Do not expose port 4096 through the firewall.
+Use PowerShell 7.4+ and the npm installation of OpenCode V2 under the worker account. Start from an empty install directory (`%LOCALAPPDATA%\Herd`) and a dedicated empty workspace root. The installer restricts both directories to the account, SYSTEM and administrators.
 
-The worker account must stay signed in and the PC awake. The startup shortcut does not restart a crashed server.
+```powershell
+.\install-worker.ps1 -Root C:\HerdWork
+# After the worker starts:
+node verify-worker.mjs
+```
+
+`HerdWorkerV2` runs at sign-in and supervises OpenCode on `127.0.0.1:4096`. The account must stay signed in and the PC awake. Each launch gets a fresh 256-bit password in the child process environment. A local-only pipe protected by the account SID supplies it over an authenticated SSH channel. Never run the read helper directly or redirect its output to a file. Any process under that account can access the pipe. Only run trusted builds and plugins.
+
+`node verify-worker.mjs --restart` tests crash recovery and rotation. It interrupts active work. Stop and unregister with `Stop-ScheduledTask HerdWorkerV2` and `Unregister-ScheduledTask HerdWorkerV2`. The installed scripts are copies, not links to the checkout.
+
 
 ## Laptop
 
@@ -51,7 +56,9 @@ Set these environment variables for the laptop's OpenCode process before launchi
 | --- | --- |
 | `HERD_HOST` | SSH alias, e.g. `herd-pc` |
 | `HERD_REMOTE_ROOT` | Dedicated absolute PC path, e.g. `C:\HerdWork` |
-| `HERD_PASSWORD` | The PC server password |
+
+
+**Client migration required:** the original bridge expects a fixed password. Follow [HANDOFF.md](HANDOFF.md) before using the rotating worker. Do not set a persistent password.
 
 From the Git project you want to send, register the bridge using its absolute path:
 
